@@ -8,6 +8,7 @@ using Lumina.Excel.Sheets;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace HonorificCarousel;
 
@@ -36,7 +37,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         HonorificIpc = new HonorificIpc(PluginInterface, Log);
-        CarouselRunner = new CarouselRunner(Configuration, HonorificIpc, ClientState, ObjectTable, GetActiveSourceCharacterForLocalPlayer, GetActiveSequence);
+        CarouselRunner = new CarouselRunner(Configuration, HonorificIpc, ClientState, ObjectTable, GetActiveSourceCharacterForLocalPlayer);
 
         ConfigWindow = new ConfigWindow(this);
         HelpWindow = new HelpWindow();
@@ -60,12 +61,12 @@ public sealed class Plugin : IDalamudPlugin
     public HonorificIpc HonorificIpc { get; init; }
     public CarouselRunner CarouselRunner { get; init; }
     public IReadOnlyList<HonorificTitleOption> AvailableTitles => availableTitles;
-    public HonorificSourceCharacter? ActiveSourceCharacter => GetActiveSourceCharacterForLocalPlayer();
-    public List<CarouselSequenceItem> ActiveSequence => GetActiveSequence();
+    public HonorificSourceCharacter? SelectedSource => GetActiveSourceCharacter();
+    public bool IsSelectedSourceLocal => GetActiveSourceCharacterForLocalPlayer() != null;
     public int SelectedAvailableTitleIndex { get; set; }
     public string PendingSourceCharacterName { get; set; } = string.Empty;
     public string PendingSourceHomeWorld { get; set; } = string.Empty;
-    public string RefreshStatus { get; private set; } = "Refresh Honorific titles to begin.";
+    public string RefreshStatus { get; private set; } = "Load saved titles from Honorific to import them.";
 
     public readonly WindowSystem WindowSystem = new("HonorificCarousel");
     private ConfigWindow ConfigWindow { get; init; }
@@ -73,8 +74,8 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
-        CarouselRunner.StopAndClear("Honorific Carousel unloaded. Honorific title cleared.");
         Framework.Update -= OnFrameworkUpdate;
+        CarouselRunner.StopAndClear("Carousel unloaded.");
 
         PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
@@ -100,7 +101,7 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        availableTitles = titles;
+        availableTitles = titles.Where(title => TitleDesign.IsPlayable(title.TitleDataJson)).ToList();
         if (SelectedAvailableTitleIndex >= availableTitles.Count)
         {
             SelectedAvailableTitleIndex = availableTitles.Count == 0 ? 0 : availableTitles.Count - 1;
@@ -149,7 +150,7 @@ public sealed class Plugin : IDalamudPlugin
         Configuration.Save();
         availableTitles = [];
         SelectedAvailableTitleIndex = 0;
-        CarouselRunner.Restart(true);
+        CarouselRunner.StopAndClear("Carousel is idle.");
         RefreshStatus = $"Removed source character {removed.Name} ({removed.HomeWorldId}).";
     }
 
@@ -165,7 +166,8 @@ public sealed class Plugin : IDalamudPlugin
         Configuration.Save();
         availableTitles = [];
         SelectedAvailableTitleIndex = 0;
-        CarouselRunner.Restart(previousSource != Configuration.SourceCharacters[index]);
+        if (previousSource != Configuration.SourceCharacters[index])
+            CarouselRunner.StopAndClear("Carousel is idle.");
         var source = Configuration.SourceCharacters[index];
         RefreshStatus = $"Selected source character {source.Name} ({source.HomeWorldId}).";
     }
@@ -189,12 +191,11 @@ public sealed class Plugin : IDalamudPlugin
 
         if (enabled)
         {
-            CarouselRunner.Restart(false);
             RefreshStatus = $"Carousel enabled for {source.Name} ({source.HomeWorldId}).";
             return;
         }
 
-        CarouselRunner.StopAndClear($"Carousel disabled for {source.Name} ({source.HomeWorldId}). Honorific title cleared.");
+        CarouselRunner.StopAndClear("Carousel stopped.");
     }
 
     public void SetLoop(bool loop)
@@ -210,68 +211,93 @@ public sealed class Plugin : IDalamudPlugin
         Configuration.Save();
     }
 
-    public void AddSelectedTitleToSequence()
+    public CarouselSequenceItem? ImportSelectedTitle()
     {
-        if (availableTitles.Count == 0 ||
-            SelectedAvailableTitleIndex < 0 ||
-            SelectedAvailableTitleIndex >= availableTitles.Count)
-        {
-            RefreshStatus = "Select an Honorific title before adding it to the sequence.";
-            return;
-        }
+        var source = SelectedSource;
+        if (source == null || SelectedAvailableTitleIndex < 0 || SelectedAvailableTitleIndex >= availableTitles.Count)
+            return null;
 
         var title = availableTitles[SelectedAvailableTitleIndex];
-        GetActiveSequence().Add(new CarouselSequenceItem
+        var item = new CarouselSequenceItem
         {
             DisplayName = title.DisplayName,
             TitleDataJson = title.TitleDataJson,
-            DurationSeconds = 10,
-        });
+        };
+        source.Sequence.Add(item);
         Configuration.Save();
-        CarouselRunner.Restart(true);
+        return item;
     }
 
-    public void MoveSequenceItem(int index, int delta)
+    internal CarouselSequenceItem SaveTitle(HonorificSourceCharacter source, CarouselSequenceItem? item,
+        TitleDesign design, int duration)
     {
-        var sequence = GetActiveSequence();
-        var target = index + delta;
-        if (index < 0 ||
-            index >= sequence.Count ||
-            target < 0 ||
-            target >= sequence.Count)
+        var titleData = design.ToJson(item?.TitleDataJson);
+        if (item == null)
         {
-            return;
+            item = new CarouselSequenceItem();
+            source.Sequence.Add(item);
         }
 
-        (sequence[index], sequence[target]) =
-            (sequence[target], sequence[index]);
+        var changed = !JToken.DeepEquals(JObject.FromObject(design),
+            JObject.FromObject(TitleDesign.Read(item.TitleDataJson)));
+        item.DurationSeconds = Math.Max(1, duration);
+        if (changed)
+        {
+            item.DisplayName = design.Title;
+            item.TitleDataJson = titleData;
+            item.FollowHonorific = false;
+            CarouselRunner.ItemEdited(item);
+        }
+
         Configuration.Save();
-        CarouselRunner.Restart(true);
+        return item;
     }
 
-    public void RemoveSequenceItem(int index)
+    internal void MoveTitle(HonorificSourceCharacter source, int from, int to)
     {
-        var sequence = GetActiveSequence();
-        if (index < 0 || index >= sequence.Count)
-        {
+        var sequence = source.Sequence;
+        if (from == to || (uint)from >= sequence.Count || (uint)to >= sequence.Count)
             return;
-        }
 
-        sequence.RemoveAt(index);
+        var item = sequence[from];
+        sequence.RemoveAt(from);
+        sequence.Insert(to, item);
         Configuration.Save();
-        CarouselRunner.Restart(true);
     }
 
-    public void SaveSequenceDuration(int index, int durationSeconds)
+    internal void ArchiveTitle(HonorificSourceCharacter source, CarouselSequenceItem item)
     {
-        var sequence = GetActiveSequence();
-        if (index < 0 || index >= sequence.Count)
+        if (RemoveRotationItem(source, item))
         {
-            return;
+            source.Archive.Add(item);
+            Configuration.Save();
         }
+    }
 
-        sequence[index].DurationSeconds = durationSeconds < 1 ? 1 : durationSeconds;
-        Configuration.Save();
+    internal void RestoreTitle(HonorificSourceCharacter source, CarouselSequenceItem item)
+    {
+        if (source.Archive.Remove(item))
+        {
+            source.Sequence.Add(item);
+            Configuration.Save();
+        }
+    }
+
+    internal void DeleteTitle(HonorificSourceCharacter source, CarouselSequenceItem item)
+    {
+        if (source.Archive.Remove(item) || RemoveRotationItem(source, item))
+            Configuration.Save();
+    }
+
+    private bool RemoveRotationItem(HonorificSourceCharacter source, CarouselSequenceItem item)
+    {
+        var index = source.Sequence.IndexOf(item);
+        if (index < 0)
+            return false;
+
+        source.Sequence.RemoveAt(index);
+        CarouselRunner.ItemRemoved(item, index, source);
+        return true;
     }
 
     public void ToggleConfigUi() => ConfigWindow.Toggle();
@@ -297,7 +323,9 @@ public sealed class Plugin : IDalamudPlugin
         foreach (var sourceCharacter in Configuration.SourceCharacters)
         {
             sourceCharacter.Sequence ??= [];
+            sourceCharacter.Archive ??= [];
             NormalizeSequence(sourceCharacter.Sequence);
+            NormalizeSequence(sourceCharacter.Archive);
         }
 
         Configuration.SelectedSourceCharacterIndex = Math.Clamp(
@@ -307,24 +335,25 @@ public sealed class Plugin : IDalamudPlugin
 
         Configuration.Sequence ??= [];
         NormalizeSequence(Configuration.Sequence);
-        if (Configuration.Sequence.Count > 0 && Configuration.SourceCharacters.Count > 0)
+        return MoveLegacySequence() || changed;
+    }
+
+    private bool MoveLegacySequence()
+    {
+        if (Configuration.Sequence.Count == 0 || Configuration.SourceCharacters.Count == 0)
+            return false;
+
+        var first = Configuration.SourceCharacters[0];
+        if (first.Sequence.Count == 0)
         {
-            var firstSource = Configuration.SourceCharacters[0];
-            if (firstSource.Sequence.Count == 0)
-            {
-                firstSource.Sequence.AddRange(Configuration.Sequence);
-            }
-
-            firstSource.Enabled = Configuration.Enabled;
-            firstSource.Loop = Configuration.Loop;
-
-            Configuration.Sequence = [];
-            Configuration.Enabled = false;
-            Configuration.Loop = true;
-            changed = true;
+            first.Enabled = Configuration.Enabled;
+            first.Loop = Configuration.Loop;
         }
-
-        return changed;
+        first.Sequence.AddRange(Configuration.Sequence);
+        Configuration.Sequence.Clear();
+        Configuration.Enabled = false;
+        Configuration.Loop = true;
+        return true;
     }
 
     private bool TryGetSelectedSourceCharacter(out string characterName, out uint homeWorldId, out string error)
@@ -384,52 +413,55 @@ public sealed class Plugin : IDalamudPlugin
             RefreshStatus = $"Added source character {characterName} ({homeWorldId}).";
         }
 
+        MoveLegacySequence();
         PendingSourceCharacterName = string.Empty;
         PendingSourceHomeWorld = string.Empty;
         availableTitles = [];
         SelectedAvailableTitleIndex = 0;
         Configuration.Save();
-        CarouselRunner.Restart(true);
+        CarouselRunner.StopAndClear("Carousel is idle.");
     }
 
     private int RefreshSequenceItemsFromAvailableTitles()
     {
-        var updatedCount = 0;
-        foreach (var sequenceItem in GetActiveSequence())
-        {
-            var matchingTitle = availableTitles.Find(title => TitleIdentityMatches(title.TitleDataJson, sequenceItem.TitleDataJson));
-            if (matchingTitle == null || matchingTitle.TitleDataJson == sequenceItem.TitleDataJson)
-            {
-                continue;
-            }
+        if (SelectedSource is not { } source)
+            return 0;
 
-            sequenceItem.DisplayName = matchingTitle.DisplayName;
-            sequenceItem.TitleDataJson = matchingTitle.TitleDataJson;
-            updatedCount++;
+        // Honorific's list does not expose preset IDs. Skip ambiguous text/placement matches.
+        var imports = availableTitles.ToLookup(title => TitleIdentity(title.TitleDataJson));
+        var linkedGroups = source.Sequence.Where(item => item.FollowHonorific)
+            .GroupBy(item => TitleIdentity(item.TitleDataJson));
+        var updatedCount = 0;
+        foreach (var group in linkedGroups)
+        {
+            var matches = imports[group.Key];
+            if (group.Key == null || matches.Count() != 1 ||
+                group.Select(item => item.TitleDataJson).Distinct().Skip(1).Any())
+                continue;
+
+            var match = matches.Single();
+            foreach (var item in group)
+            {
+                if (match.TitleDataJson == item.TitleDataJson)
+                    continue;
+
+                item.DisplayName = match.DisplayName;
+                item.TitleDataJson = match.TitleDataJson;
+                CarouselRunner.ItemEdited(item);
+                updatedCount++;
+            }
         }
 
         if (updatedCount > 0)
-        {
             Configuration.Save();
-            CarouselRunner.Restart(true);
-        }
 
         return updatedCount;
     }
 
-    private static bool TitleIdentityMatches(string leftJson, string rightJson)
+    private static (string Title, bool Prefix)? TitleIdentity(string json)
     {
-        try
-        {
-            var left = JObject.Parse(leftJson);
-            var right = JObject.Parse(rightJson);
-            return string.Equals(left.Value<string>("Title"), right.Value<string>("Title"), StringComparison.Ordinal) &&
-                   left.Value<bool?>("IsPrefix") == right.Value<bool?>("IsPrefix");
-        }
-        catch
-        {
-            return false;
-        }
+        var title = TitleDesign.Read(json);
+        return TitleDesign.IsValidText(title.Title) ? (title.Title, title.IsPrefix) : null;
     }
 
     private static bool TryResolveWorldId(string homeWorld, out uint homeWorldId)
@@ -452,19 +484,6 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         return false;
-    }
-
-    private List<CarouselSequenceItem> GetActiveSequence()
-    {
-        var source = GetActiveSourceCharacterForLocalPlayer();
-        if (source != null)
-        {
-            source.Sequence ??= [];
-            return source.Sequence;
-        }
-
-        Configuration.Sequence ??= [];
-        return Configuration.Sequence;
     }
 
     private HonorificSourceCharacter? GetActiveSourceCharacter()
@@ -505,7 +524,7 @@ public sealed class Plugin : IDalamudPlugin
                 lastObservedCharacterKey = string.Empty;
                 availableTitles = [];
                 SelectedAvailableTitleIndex = 0;
-                CarouselRunner.Restart(true);
+                CarouselRunner.StopAndClear("Waiting for your character.");
                 RefreshStatus = "Waiting for local character data.";
             }
 
@@ -525,7 +544,7 @@ public sealed class Plugin : IDalamudPlugin
 
         availableTitles = [];
         SelectedAvailableTitleIndex = 0;
-        CarouselRunner.Restart(true);
+        CarouselRunner.StopAndClear("Carousel is idle.");
 
         if (matchingIndex < 0)
         {

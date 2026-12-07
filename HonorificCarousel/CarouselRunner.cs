@@ -1,178 +1,248 @@
 using System;
-using System.Collections.Generic;
 using Dalamud.Plugin.Services;
 
 namespace HonorificCarousel;
 
-public sealed class CarouselRunner
+public sealed class CarouselRunner(
+    Configuration configuration,
+    HonorificIpc honorificIpc,
+    IClientState clientState,
+    IObjectTable objectTable,
+    Func<HonorificSourceCharacter?> getPlaybackSource)
 {
-    private const int LocalPlayerObjectIndex = 0;
-    private readonly Configuration configuration;
-    private readonly HonorificIpc honorificIpc;
-    private readonly IClientState clientState;
-    private readonly IObjectTable objectTable;
-    private readonly Func<HonorificSourceCharacter?> getActiveSourceCharacter;
-    private readonly Func<List<CarouselSequenceItem>> getActiveSequence;
-
-    private int currentIndex = -1;
-    private DateTime nextAdvanceUtc = DateTime.MinValue;
-    private bool wasEnabled;
-    private bool hasAppliedTitle;
-
-    public CarouselRunner(
-        Configuration configuration,
-        HonorificIpc honorificIpc,
-        IClientState clientState,
-        IObjectTable objectTable,
-        Func<HonorificSourceCharacter?> getActiveSourceCharacter,
-        Func<List<CarouselSequenceItem>> getActiveSequence)
-    {
-        this.configuration = configuration;
-        this.honorificIpc = honorificIpc;
-        this.clientState = clientState;
-        this.objectTable = objectTable;
-        this.getActiveSourceCharacter = getActiveSourceCharacter;
-        this.getActiveSequence = getActiveSequence;
-    }
+    private long advanceAt;
+    private long retryAt;
+    private long previewUntil;
+    private long pauseStarted;
+    private uint? assignedEntity;
+    private bool needsReapply;
 
     public string StatusText { get; private set; } = "Carousel is idle.";
+    public CarouselSequenceItem? CurrentItem { get; private set; }
+    public bool IsPreviewing => previewUntil != 0;
+    public bool CanPreview => getPlaybackSource() != null && CanApply;
 
-    public int CurrentIndex => currentIndex;
+    private bool CanApply => honorificIpc.IsAvailable && clientState.IsLoggedIn && objectTable.LocalPlayer != null;
 
     public void Update()
     {
-        var source = getActiveSourceCharacter();
-        if (source == null || !source.Enabled)
+        var now = Environment.TickCount64;
+        var source = getPlaybackSource();
+        if (IsPreviewing)
         {
-            if (wasEnabled || hasAppliedTitle)
-            {
-                ClearAndReset("Carousel disabled. Honorific title cleared.");
-            }
+            if (source != null && CanApply && assignedEntity == objectTable.LocalPlayer?.EntityId && now < previewUntil)
+                return;
 
-            wasEnabled = false;
+            EndPreview();
+        }
+
+        if (source is not { Enabled: true })
+        {
+            if (assignedEntity.HasValue && now >= retryAt)
+                ClearTitle();
             return;
         }
 
-        wasEnabled = true;
-
-        if (!honorificIpc.IsAvailable)
+        if (!CanApply)
         {
-            StatusText = "Waiting for Honorific IPC. The carousel is paused.";
+            needsReapply = CurrentItem != null;
+            StatusText = honorificIpc.IsAvailable ? "Waiting for your character." : "Waiting for Honorific.";
             return;
         }
 
-        if (!IsLocalPlayerAvailable)
-        {
-            StatusText = "Waiting for the local player. The carousel is paused.";
+        if (now < retryAt)
             return;
-        }
 
-        var sequence = getActiveSequence();
+        var sequence = source.Sequence;
         if (sequence.Count == 0)
         {
-            ClearAndReset("Add at least one Honorific title to start the carousel.");
+            StopAndClear("Add or restore a title to start playback.");
             return;
         }
 
-        if (currentIndex >= 0 && currentIndex < sequence.Count && DateTime.UtcNow < nextAdvanceUtc)
+        var index = CurrentItem == null ? -1 : sequence.IndexOf(CurrentItem);
+        if (index >= 0)
         {
-            StatusText = $"Showing {sequence[currentIndex].DisplayName}.";
+            if (needsReapply || (assignedEntity.HasValue && assignedEntity != objectTable.LocalPlayer?.EntityId))
+            {
+                Apply(sequence[index]);
+                return;
+            }
+
+            if (now < advanceAt)
+                return;
+        }
+
+        if (index + 1 < sequence.Count || source.Loop)
+        {
+            Apply(sequence[(index + 1) % sequence.Count]);
             return;
         }
 
-        Advance(sequence);
+        source.Enabled = false;
+        configuration.Save();
+        StopAndClear("Carousel finished.");
     }
 
-    public void Restart(bool clearCurrent)
-    {
-        currentIndex = -1;
-        nextAdvanceUtc = DateTime.MinValue;
+    public bool CanStep(int direction) => GetStep(direction) != null;
 
-        if (clearCurrent)
+    public void Step(int direction)
+    {
+        var item = GetStep(direction);
+        if (item != null)
+            Apply(item);
+    }
+
+    public void Preview(string titleDataJson)
+    {
+        if (!CanPreview || !SetTitle(titleDataJson))
+            return;
+
+        var now = Environment.TickCount64;
+        if (!IsPreviewing)
+            pauseStarted = now;
+
+        previewUntil = now + 10_000;
+        StatusText = "Previewing on your character for 10 seconds.";
+    }
+
+    public void EndPreview()
+    {
+        if (!IsPreviewing)
+            return;
+
+        previewUntil = 0;
+        if (getPlaybackSource() is { Enabled: true } && CurrentItem != null &&
+            TitleDesign.IsPlayable(CurrentItem.TitleDataJson) && CanApply &&
+            assignedEntity == objectTable.LocalPlayer?.EntityId)
         {
-            ClearCurrentTitle();
+            advanceAt += Environment.TickCount64 - pauseStarted;
+            needsReapply = !SetTitle(CurrentItem.TitleDataJson);
+            if (!needsReapply)
+                StatusText = $"Showing {CurrentItem.DisplayName}.";
+            return;
         }
+
+        needsReapply = CurrentItem != null;
+        if (ClearTitle())
+            StatusText = "Preview ended.";
+    }
+
+    public void ItemRemoved(CarouselSequenceItem item, int index, HonorificSourceCharacter source)
+    {
+        if (item != CurrentItem)
+            return;
+
+        CurrentItem = null;
+        needsReapply = false;
+        if (IsPreviewing)
+            EndPreview();
+
+        // Continue at the removed item's position in the reordered sequence.
+        if (source == getPlaybackSource() && source.Enabled && source.Sequence.Count > 0 && CanApply &&
+            Apply(source.Sequence[index % source.Sequence.Count]))
+            return;
+
+        if (ClearTitle())
+            StatusText = "Carousel is idle.";
+    }
+
+    public void ItemEdited(CarouselSequenceItem item)
+    {
+        if (item == CurrentItem && !IsPreviewing)
+            needsReapply = true;
     }
 
     public void StopAndClear(string status)
     {
-        ClearAndReset(status);
-        wasEnabled = false;
+        CurrentItem = null;
+        advanceAt = 0;
+        retryAt = 0;
+        previewUntil = 0;
+        needsReapply = false;
+        if (ClearTitle())
+            StatusText = status;
     }
 
-    public void ClearCurrentTitle()
+    private CarouselSequenceItem? GetStep(int direction)
     {
-        if (!honorificIpc.TryClearCharacterTitle(LocalPlayerObjectIndex, out var error))
-        {
-            StatusText = error;
-            return;
-        }
+        if (IsPreviewing || !CanApply || getPlaybackSource() is not { Enabled: true } source ||
+            source.Sequence.Count == 0)
+            return null;
 
-        hasAppliedTitle = false;
+        var sequence = source.Sequence;
+        var index = CurrentItem == null ? -1 : sequence.IndexOf(CurrentItem);
+        var target = index < 0 && direction > 0 ? 0 : index + direction;
+        if (source.Loop)
+            target = index < 0 && direction < 0 ? sequence.Count - 1 : (target + sequence.Count) % sequence.Count;
+
+        return target >= 0 && target < sequence.Count && target != index ? sequence[target] : null;
     }
 
-    private bool IsLocalPlayerAvailable => clientState.IsLoggedIn && objectTable.LocalPlayer != null;
-
-    private void Advance(List<CarouselSequenceItem> sequence)
+    private bool Apply(CarouselSequenceItem item)
     {
-        var nextIndex = currentIndex + 1;
-        if (nextIndex >= sequence.Count)
+        if (!TitleDesign.IsPlayable(item.TitleDataJson))
         {
-            var source = getActiveSourceCharacter();
-            if (source == null || !source.Loop)
-            {
-                if (source != null)
-                {
-                    source.Enabled = false;
-                }
+            // A legacy entry can be incomplete. Give it a short slot so playback can continue.
+            if (!ClearTitle())
+                return false;
 
-                configuration.Save();
-                ClearAndReset("Carousel finished and Honorific title cleared.");
-                wasEnabled = false;
-                return;
-            }
-
-            nextIndex = 0;
+            CurrentItem = item;
+            needsReapply = false;
+            advanceAt = Environment.TickCount64 + 1000;
+            StatusText = $"Skipping {item.DisplayName}. Open it in the editor to repair its title data.";
+            return true;
         }
 
-        Apply(sequence, nextIndex);
-    }
+        if (!SetTitle(item.TitleDataJson))
+            return false;
 
-    private void Apply(List<CarouselSequenceItem> sequence, int index)
-    {
-        if (index < 0 || index >= sequence.Count)
-        {
-            ClearAndReset("Carousel sequence changed. Honorific title cleared.");
-            return;
-        }
-
-        var item = sequence[index];
-        if (string.IsNullOrWhiteSpace(item.TitleDataJson))
-        {
-            StatusText = $"Skipping {item.DisplayName}: missing Honorific title data.";
-            currentIndex = index;
-            nextAdvanceUtc = DateTime.UtcNow.AddSeconds(1);
-            return;
-        }
-
-        if (!honorificIpc.TrySetCharacterTitle(LocalPlayerObjectIndex, item.TitleDataJson, out var error))
-        {
-            StatusText = error;
-            nextAdvanceUtc = DateTime.UtcNow.AddSeconds(2);
-            return;
-        }
-
-        currentIndex = index;
-        hasAppliedTitle = true;
-        nextAdvanceUtc = DateTime.UtcNow.AddSeconds(Math.Max(1, item.DurationSeconds));
+        CurrentItem = item;
+        needsReapply = false;
+        advanceAt = Environment.TickCount64 + Math.Max(1, item.DurationSeconds) * 1000L;
         StatusText = $"Showing {item.DisplayName}.";
+        return true;
     }
 
-    private void ClearAndReset(string status)
+    private bool SetTitle(string data)
     {
-        currentIndex = -1;
-        nextAdvanceUtc = DateTime.MinValue;
-        ClearCurrentTitle();
-        StatusText = status;
+        var player = objectTable.LocalPlayer;
+        if (player == null)
+            return false;
+
+        if (!honorificIpc.TrySetCharacterTitle(player.ObjectIndex, data, out var error))
+        {
+            StatusText = error;
+            retryAt = Environment.TickCount64 + 2000;
+            return false;
+        }
+
+        assignedEntity = player.EntityId;
+        retryAt = 0;
+        return true;
+    }
+
+    private bool ClearTitle()
+    {
+        if (!assignedEntity.HasValue)
+            return true;
+
+        var player = objectTable.LocalPlayer;
+        if (player == null || player.EntityId != assignedEntity)
+        {
+            assignedEntity = null;
+            return true;
+        }
+
+        if (!honorificIpc.TryClearCharacterTitle(player.ObjectIndex, out var error))
+        {
+            StatusText = error;
+            retryAt = Environment.TickCount64 + 2000;
+            return false;
+        }
+
+        assignedEntity = null;
+        retryAt = 0;
+        return true;
     }
 }

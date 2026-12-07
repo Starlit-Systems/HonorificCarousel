@@ -2,8 +2,8 @@
   "Author": "Starlit Systems",
   "Name": "Honorific Carousel",
   "InternalName": "HonorificCarousel",
-  "Punchline": "Rotate your saved Honorific titles on a per-character timer.",
-  "Description": "Honorific Carousel rotates saved Honorific title presets for the current character through Honorific IPC. Configure per-character sequences, durations, looping, and enabled state with /honocar.",
+  "Punchline": "Design, preview, and rotate your character's custom titles.",
+  "Description": "Create animated titles, import saved Honorific presets, drag to reorder, and archive titles for later. Use /honocar for per-character rotations, nameplate previews, and manual playback controls. Requires Honorific for in-game display.",
   "ApplicableVersion": "any",
   "Tags": [
     "honorific",

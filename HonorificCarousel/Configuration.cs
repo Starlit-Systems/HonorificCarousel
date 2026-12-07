@@ -27,6 +27,7 @@ public class CarouselSequenceItem
     public string DisplayName { get; set; } = "Untitled Honorific title";
     public string TitleDataJson { get; set; } = string.Empty;
     public int DurationSeconds { get; set; } = 10;
+    public bool FollowHonorific { get; set; } = true;
 }
 
 [Serializable]
@@ -37,4 +38,5 @@ public class HonorificSourceCharacter
     public bool Enabled { get; set; } = false;
     public bool Loop { get; set; } = true;
     public List<CarouselSequenceItem> Sequence { get; set; } = [];
+    public List<CarouselSequenceItem> Archive { get; set; } = [];
 }
