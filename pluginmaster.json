@@ -3,9 +3,9 @@
         "Author": "Starlit Systems",
         "Name": "Honorific Carousel",
         "InternalName": "HonorificCarousel",
-        "AssemblyVersion": "0.0.0.1",
-        "Punchline": "Rotate your saved Honorific titles on a per-character timer.",
-        "Description": "Honorific Carousel rotates saved Honorific title presets for the current character through Honorific IPC. It keeps Honorific as the source of truth for title text and styling while letting each configured character cycle through their own sequence.",
+        "AssemblyVersion": "0.0.0.2",
+        "Punchline": "Design, preview, and rotate your character's custom titles.",
+        "Description": "Create animated titles, import saved Honorific presets, drag to reorder, and archive titles for later. Use /honocar for per-character rotations, nameplate previews, and manual playback controls. Requires Honorific for in-game display.",
         "ApplicableVersion": "any",
         "RepoUrl": "https://github.com/starlit-systems/HonorificCarousel",
         "Tags": [
@@ -16,9 +16,9 @@
         "LoadPriority": 0,
         "IsHide": "False",
         "IsTestingExclusive": "False",
-        "DownloadLinkInstall": "https://github.com/starlit-systems/HonorificCarousel/releases/download/v0.0.0.1/HonorificCarousel.zip",
-        "DownloadLinkTesting": "https://github.com/starlit-systems/HonorificCarousel/releases/download/v0.0.0.1/HonorificCarousel.zip",
-        "DownloadLinkUpdate": "https://github.com/starlit-systems/HonorificCarousel/releases/download/v0.0.0.1/HonorificCarousel.zip"
+        "DownloadLinkInstall": "https://github.com/starlit-systems/HonorificCarousel/releases/download/v0.0.0.2/HonorificCarousel.zip",
+        "DownloadLinkTesting": "https://github.com/starlit-systems/HonorificCarousel/releases/download/v0.0.0.2/HonorificCarousel.zip",
+        "DownloadLinkUpdate": "https://github.com/starlit-systems/HonorificCarousel/releases/download/v0.0.0.2/HonorificCarousel.zip"
     },
     {
         "Author": "Starlit Systems",
