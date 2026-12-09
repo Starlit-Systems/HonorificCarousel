@@ -21,7 +21,7 @@ public sealed class HelpWindow : Window, IDisposable
     public override void Draw()
     {
         Section("Create and import",
-            "Add your character under Characters. In Rotation, choose New title to design a title. Under Import, load saved Honorific titles and add one to your rotation. Refresh updates linked imports when Honorific has a single matching title. Saving a style edit makes that copy yours.");
+            "Add your character under Characters. In Rotation, choose New title to design a title. Select a saved title and choose Duplicate to open an independent copy in the same list. Under Import, load saved Honorific titles and add one to your rotation. Refresh updates linked imports when Honorific has a single matching title. Saving a style edit makes that copy yours.");
         Section("Preview and play",
             "Install and load Honorific for nameplate playback. Try on character sends the current draft to Honorific for 10 seconds, then resumes the rotation where you left off. The editor preview approximates preset colors. Honorific applies your nameplate color and animation settings in game.");
         Section("Reorder and archive",

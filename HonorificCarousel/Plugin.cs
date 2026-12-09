@@ -24,9 +24,11 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private const string CommandName = "/honocar";
+    private const string CommandAlias = "/honorcar";
 
     private List<HonorificTitleOption> availableTitles = [];
     private string lastObservedCharacterKey = string.Empty;
+    private readonly bool commandAliasRegistered;
 
     public Plugin()
     {
@@ -47,6 +49,10 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
             HelpMessage = "Open the Honorific Carousel configuration window.",
+        });
+        commandAliasRegistered = CommandManager.AddHandler(CommandAlias, new CommandInfo(OnCommand)
+        {
+            HelpMessage = $"Alias for {CommandName}.",
         });
 
         PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
@@ -85,6 +91,8 @@ public sealed class Plugin : IDalamudPlugin
         ConfigWindow.Dispose();
         HelpWindow.Dispose();
         CommandManager.RemoveHandler(CommandName);
+        if (commandAliasRegistered)
+            CommandManager.RemoveHandler(CommandAlias);
     }
 
     public void RefreshHonorificTitles()
@@ -251,6 +259,21 @@ public sealed class Plugin : IDalamudPlugin
 
         Configuration.Save();
         return item;
+    }
+
+    internal CarouselSequenceItem DuplicateTitle(HonorificSourceCharacter source, CarouselSequenceItem item, bool archived)
+    {
+        var copy = new CarouselSequenceItem
+        {
+            DisplayName = item.DisplayName,
+            TitleDataJson = item.TitleDataJson,
+            DurationSeconds = item.DurationSeconds,
+            FollowHonorific = false,
+        };
+        var titles = archived ? source.Archive : source.Sequence;
+        titles.Add(copy);
+        Configuration.Save();
+        return copy;
     }
 
     internal void MoveTitle(HonorificSourceCharacter source, int from, int to)

@@ -348,6 +348,11 @@ public sealed class ConfigWindow : Window, IDisposable
             OpenEditor(selected);
         }
         ImGui.SameLine();
+        if (ImGui.Button("Duplicate"))
+            selected = plugin.DuplicateTitle(source, selected, archived);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Duplicate the saved title. Any unsaved edits carry over to the copy's editor.");
+        ImGui.SameLine();
         if (ImGui.Button("Delete"))
         {
             deleteTarget = selected;

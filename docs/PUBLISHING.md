@@ -33,28 +33,11 @@ Then use this remote URL:
 git remote add origin git@github-starlit:starlit-systems/HonorificCarousel.git
 ```
 
-## First Publish
+## Repositories and install URLs
 
-Create a public repository named `HonorificCarousel` under the `starlit-systems` account, then run:
+The source and release assets live in [starlit-systems/HonorificCarousel](https://github.com/starlit-systems/HonorificCarousel). The public install URL in the [README](../README.md#custom-plugin-repository) serves `starlit-systems/DalamudPlugins`. Update that repository's feed explicitly during release publication.
 
-```powershell
-git init
-git config user.name "Starlit Systems"
-git config user.email "YOUR_STARLIT_SYSTEMS_NOREPLY_EMAIL"
-git add .
-git commit -m "Initial Honorific Carousel plugin"
-git branch -M main
-git remote add origin git@github-starlit:starlit-systems/HonorificCarousel.git
-git push -u origin main
-git tag v0.0.0.1
-git push origin v0.0.0.1
-```
-
-The tag push creates a GitHub release with `HonorificCarousel.zip`.
-
-## Tester Install URL
-
-Give testers this custom repository URL:
+The feed in the source repository is also available as a tester install URL:
 
 ```text
 https://raw.githubusercontent.com/starlit-systems/HonorificCarousel/main/pluginmaster.json
@@ -62,13 +45,16 @@ https://raw.githubusercontent.com/starlit-systems/HonorificCarousel/main/pluginm
 
 ## Version Updates
 
+The maintainer installs and tests through GitHub and the Dalamud feed. When asked to push a player-facing change for testing, publish a versioned release and update both feeds so it can be installed through Dalamud.
+
 For each release:
 
-1. Update `<Version>` in `HonorificCarousel/HonorificCarousel.csproj`.
-2. Update `AssemblyVersion` in `pluginmaster.json`.
-3. Commit and push to `main`.
-4. Tag the same version, for example `v0.0.0.2`.
-5. Push the tag.
+1. Update `<Version>` in [HonorificCarousel.csproj](../HonorificCarousel/HonorificCarousel.csproj) and the release notes in [CHANGELOG.md](../CHANGELOG.md). Review the staged changes, commit, and push to `main`.
+2. Tag that commit using the same four-part version with a `v` prefix, for example `v0.0.0.2`, and push the tag. The [build workflow](../.github/workflows/build.yml) creates the GitHub release with `HonorificCarousel.zip`.
+3. Verify the tag build and release asset. Then update only the Honorific Carousel entry in both this repository's [pluginmaster.json](../pluginmaster.json) and the shared [public feed](https://github.com/starlit-systems/DalamudPlugins/blob/main/pluginmaster.json). Set `AssemblyVersion` and pin the install, update, and testing URLs to the matching tag. Review the API level against the packaged manifest when the SDK changes.
+4. After publishing the feed changes, verify the raw public feed lists the new version and all three URLs point to that release's asset.
+
+Using an exact release URL prevents a cached feed entry from downloading a ZIP with a different assembly version. See [DECISIONS.md](../DECISIONS.md).
 
 ## License Note
 
