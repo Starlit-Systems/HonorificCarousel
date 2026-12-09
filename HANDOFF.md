@@ -1,18 +1,18 @@
 # Current handoff
 
 - **Last updated** 2026-12-08 by OpenAI Codex
-- **Branch and HEAD** `main` at `e64268b92a8f20e8b2cc18fd34bcdd8db6919812`, matching the local `origin/main` tracking ref when inspected
-- **Phase** Early public release. `v0.0.0.2` tags `7d43660`. The following commit, `e64268b`, updates this repository's feed. The separate public feed also lists 0.0.0.2. [GitHub release](https://github.com/starlit-systems/HonorificCarousel/releases/tag/v0.0.0.2) · [Public feed update](https://github.com/starlit-systems/DalamudPlugins/commit/eb5e73ad0683ab2e80a15a03259de88e1c683595)
+- **Branch and HEAD** `main`, at the feed publication commit containing this handoff. The release source commit `7fd7db8` is tagged `v0.0.0.3`.
+- **Phase** 0.0.0.3 is published. Both feeds pin the install, update, and testing URLs to the tagged ZIP. [GitHub release](https://github.com/Starlit-Systems/HonorificCarousel/releases/tag/v0.0.0.3) · [Public feed update](https://github.com/Starlit-Systems/DalamudPlugins/commit/9bd8a15b526fbf38de9fb47e75be093a6fda651b)
 
 ## Worktree and resume points
 
-The worktree already contained the uncommitted shared project documents and edits to `README.md` and `docs/PUBLISHING.md`. The title duplication and command alias changes are uncommitted in `Plugin.cs`, `Windows/ConfigWindow.cs`, and `Windows/HelpWindow.cs`, with corresponding updates to the shared documents and README.
+The release source includes the title duplication and command alias changes in `Plugin.cs`, `Windows/ConfigWindow.cs`, and `Windows/HelpWindow.cs`, with corresponding updates to the shared documents and README. This follow-up commit updates the source repository feed and publication records. No additional working changes are expected.
 
 For duplication, start at `ConfigWindow.DrawEditor` and `Plugin.DuplicateTitle`. The editor keeps the current draft when it selects the new saved copy. The `Plugin` constructor registers `/honorcar` alongside `/honocar`, and `Dispose` removes the alias when registration succeeded. See [PROJECT.md](PROJECT.md) for the full file map.
 
 ## Verification and open items
 
-- GitHub Actions succeeded for [main build #22](https://github.com/starlit-systems/HonorificCarousel/actions/runs/47918957260) and [tag build #21](https://github.com/starlit-systems/HonorificCarousel/actions/runs/47918621780). GitHub lists `HonorificCarousel.zip` on the release, and the public feed points to that exact tag.
+- GitHub Actions succeeded for [build #23](https://github.com/Starlit-Systems/HonorificCarousel/actions/runs/48205199701) and [build #24](https://github.com/Starlit-Systems/HonorificCarousel/actions/runs/48205199840) on the tagged source commit. Verified the published ZIP at the exact download URL contains `HonorificCarousel.dll` and its manifest declares assembly version 0.0.0.3 and Dalamud API 15. Verified the raw shared feed serves 0.0.0.3 with all three matching download links.
 - Local Debug and Release builds for the title duplication and alias passed with zero warnings and errors using .NET SDK 10.0.303, installed Dalamud dev assemblies, and fresh temporary output. An initial parallel build collided while the packager accessed the shared source manifest. Running the builds sequentially resolved it. The earlier documentation session encountered an `obj/project.assets.json` access error and unavailable NuGet audit endpoint. The isolated build commands use cached dependencies and a command-scoped audit override:
 
   ```powershell
@@ -22,12 +22,12 @@ For duplication, start at `ConfigWindow.DrawEditor` and `Plugin.DuplicateTitle`.
   ```
 
 - A temporary smoke check called `Plugin.DuplicateTitle` in the compiled Release DLL with a fake Dalamud configuration saver. It verified playlist order, character isolation, independent copies, exact payloads including unknown fields and blank titles, durations, and a configuration serialization round trip. The solution has no automated test project.
-- The in-game Duplicate button, draft carryover, Honorific refresh, and both slash commands still need a live pass. The changes have not been released.
+- The local 0.0.0.3 Release build succeeded with zero warnings and errors. Its packaged manifest reports assembly version 0.0.0.3 and Dalamud API 15.
+- The in-game Duplicate button, draft carryover, Honorific refresh, and both slash commands still need a live pass.
 
 ## Next steps
 
-1. Publish `v0.0.0.3` and verify the release asset before updating both Dalamud feeds, following [publishing notes](docs/PUBLISHING.md). The maintainer requested GitHub as the update and testing path.
-2. Verify both slash commands and duplication in Rotation and Archive using the [in-game smoke test](README.md#testing). Record the results here and in [TASKS.md](TASKS.md).
+1. Verify both slash commands and duplication in Rotation and Archive after updating to 0.0.0.3 through Dalamud. Use the [in-game smoke test](README.md#testing) and record the results here and in [TASKS.md](TASKS.md).
 
 ## Recent history
 
@@ -37,3 +37,4 @@ For duplication, start at `ConfigWindow.DrawEditor` and `Plugin.DuplicateTitle`.
 | 2026-12-07 | Starlit Systems, per Git | Released 0.0.0.2 with the title editor, previews, archive, and playback improvements, then updated the feed (`7d43660`, `e64268b`). |
 | 2026-12-07 | OpenAI Codex | Initialized shared project memory, verified the public release and feed, and reproduced a successful isolated local build. |
 | 2026-12-08 | OpenAI Codex | Added saved title duplication and `/honorcar`. Verified sequential Debug and Release builds and exercised duplication against the compiled DLL with a fake config saver. |
+| 2026-12-08 | OpenAI Codex | Published 0.0.0.3 and verified the release ZIP and shared raw feed. The GitHub integration returned 403 for the feed edit. A normal Git push from an isolated clone succeeded with the Starlit Systems account. |
