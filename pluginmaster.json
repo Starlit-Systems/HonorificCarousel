@@ -47,5 +47,27 @@
         "DownloadLinkInstall": "https://github.com/starlit-systems/SubLedger/releases/download/v0.8.1.0/SubLedger.zip",
         "DownloadLinkTesting": "https://github.com/starlit-systems/SubLedger/releases/download/v0.8.1.0/SubLedger.zip",
         "DownloadLinkUpdate": "https://github.com/starlit-systems/SubLedger/releases/download/v0.8.1.0/SubLedger.zip"
+    },
+    {
+        "Author": "Starlit Systems",
+        "Name": "Discord Bridge+",
+        "InternalName": "DiscordBridgePlus",
+        "AssemblyVersion": "2.0.0.0",
+        "Punchline": "Send and receive FFXIV chat through Discord.",
+        "Description": "Bidirectional chat between FFXIV and Discord. Fork of Dalamud.DiscordBridge by goat, Franz, and reiichi001, licensed under the GNU AGPL v3.",
+        "ApplicableVersion": "any",
+        "RepoUrl": "https://github.com/starlit-systems/DiscordBridgePlus",
+        "IconUrl": "https://raw.githubusercontent.com/starlit-systems/DiscordBridgePlus/main/Dalamud.DiscordBridge/icon.png",
+        "Tags": [
+            "discord",
+            "chat"
+        ],
+        "DalamudApiLevel": 15,
+        "LoadPriority": 0,
+        "IsHide": "False",
+        "IsTestingExclusive": "False",
+        "DownloadLinkInstall": "https://github.com/starlit-systems/DiscordBridgePlus/releases/download/v2.0.0.0/DiscordBridgePlus.zip",
+        "DownloadLinkTesting": "https://github.com/starlit-systems/DiscordBridgePlus/releases/download/v2.0.0.0/DiscordBridgePlus.zip",
+        "DownloadLinkUpdate": "https://github.com/starlit-systems/DiscordBridgePlus/releases/download/v2.0.0.0/DiscordBridgePlus.zip"
     }
 ]
